@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2e7d32">
+<title>Haufenmesser</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/delaunator@5.0.1/delaunator.min.js"></script>
+<script src="rechnen.js"></script>
+<style>
+:root{--green:#2e7d32;--green-dark:#1b5e20;--bg:#f4f6f2;--card:#fff;--text:#1d1f1b;--muted:#6b7066;--border:#dde2d8;--ok:#2e9e3a;--warn:#e8a317;--bad:#d03b3b;--soil:#8a6a3f}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);-webkit-tap-highlight-color:transparent}
+header{background:var(--green);color:#fff;padding:10px 16px 12px;padding-top:calc(10px + env(safe-area-inset-top))}
+header .kit{font-size:12px;opacity:.85;letter-spacing:.3px}
+header .name{font-size:24px;font-weight:600;line-height:1.2}
+main{padding:12px 12px 90px;width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+main>.card{min-width:0}
+.c-status{order:1}.c-mess{order:2}.c-erg{order:3}.c-map{order:4}.c-liste{order:5}
+@media (min-width:900px){
+  main{grid-template-columns:minmax(340px,420px) minmax(0,1fr);grid-template-areas:"status map" "mess map" "erg map" "liste map"}
+  .c-status{grid-area:status}.c-mess{grid-area:mess}.c-erg{grid-area:erg}.c-liste{grid-area:liste}
+  .c-map{grid-area:map;position:sticky;top:12px}
+  #map,#view3d{height:calc(100vh - 210px)!important;min-height:420px}
+}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.between{justify-content:space-between}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;font-size:14px;font-weight:600;color:#fff;background:#888}
+.pill.ok{background:var(--ok)}.pill.warn{background:var(--warn);color:#2b2000}.pill.bad{background:var(--bad)}
+button,.btn{font:inherit;font-size:16px;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:#fff;color:var(--text);cursor:pointer}
+button.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+button.rec{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:600}
+button.big{width:100%;font-size:18px;padding:16px}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45}
+.muted{color:var(--muted);font-size:13px}
+h3{margin:0 0 8px;font-size:16px}
+input[type=number],input[type=text],select{font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--border);background:#fff;min-width:0}
+.step{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--border)}
+.step:first-of-type{border-top:0}
+.num{width:32px;height:32px;border-radius:50%;background:#e8f3e6;color:var(--green-dark);display:flex;align-items:center;justify-content:center;font-weight:700}
+.num.done{background:var(--green);color:#fff}
+.step .t{font-weight:600;margin-bottom:6px}
+#vol{font-size:48px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:14px;font-variant-numeric:tabular-nums;margin-top:8px}
+.kv span:nth-child(odd){color:var(--muted)}
+#hlist{list-style:none;margin:0;padding:0}
+#hlist li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--border);cursor:pointer}
+#hlist li.sel{background:#e8f3e6;border-radius:8px}
+#hlist .v{font-variant-numeric:tabular-nums;font-weight:600}
+#hlist .x{border:0;background:none;color:var(--muted);font-size:18px;padding:6px 10px}
+#map,#view3d{height:65vh;min-height:320px;border-radius:10px;border:1px solid var(--border)}
+#view3d{background:#eef1ea;touch-action:none;position:relative;overflow:hidden}
+#view3d canvas{display:block}
+.leaflet-container{font:inherit;font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:10px 14px}
+.seg button.on{background:var(--green);color:#fff;font-weight:600}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--border);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;z-index:1000}
+.bar button{flex:1;max-width:180px}
+.warnbox{background:#fdecea;color:#7a1f1f;border-radius:10px;padding:10px;font-size:14px;margin-top:8px}
+.legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:6px}
+.legend .ramp{height:10px;flex:0 0 120px;border-radius:3px;background:linear-gradient(90deg,#d9cfa8,#c49a56,#8a5a2b,#4a2f17)}
+#msg{min-height:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="kit">Pabst Precision Farming Kit</div><div class="name">Haufenmesser</div></header>
+<main>
+  <div class="card c-status">
+    <div class="row between">
+      <span id="fix" class="pill">Kein Signal</span>
+      <span id="acc" class="muted">–</span>
+    </div>
+    <div class="row between" style="margin-top:8px">
+      <span class="muted">Bodenhöhe</span><strong id="hoehe" style="font-variant-numeric:tabular-nums">–</strong>
+    </div>
+    <div class="row between" style="margin-top:8px">
+      <label for="stab" class="muted">Stabhöhe (Boden bis Antenne)</label>
+      <div class="row"><input type="number" id="stab" step="0.01" min="0" max="5" value="2.00" style="width:96px"><span class="muted">m</span></div>
+    </div>
+    <label class="row muted" style="margin-top:8px"><input type="checkbox" id="onlyFix" checked> Nur mit RTK Fix aufnehmen</label>
+    <div id="noAlt" class="warnbox" hidden>Dieses Gerät liefert keine Höhe. Ohne Höhe ist keine Volumenmessung möglich. Lefebure prüfen oder ein anderes Tablet nehmen.</div>
+    <div id="msg" class="muted" style="margin-top:6px"></div>
+    <button id="startBtn" class="primary big" style="margin-top:10px">Start (GPS, Ton)</button>
+  </div>
+
+  <div class="card c-mess">
+    <div class="row between" style="margin-bottom:4px">
+      <h3 style="margin:0">Messung</h3>
+      <input type="text" id="hname" placeholder="Haufen 1" style="width:180px">
+    </div>
+    <div class="step">
+      <div class="num" id="n1">1</div>
+      <div>
+        <div class="t">Fuß ablaufen</div>
+        <div class="muted" style="margin-bottom:8px">Einmal rundherum an der Kante, wo der Haufen auf dem Boden aufsetzt. Am Startpunkt schließt sich die Linie von selbst.</div>
+        <div class="row"><button id="footBtn" class="primary">Start</button><span id="footInfo" class="muted"></span></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num" id="n2">2</div>
+      <div>
+        <div class="t">Oberfläche</div>
+        <div class="muted" style="margin-bottom:8px">In Bahnen alle 1–2 m drüberlaufen, einmal über den First. Für die Schnellmessung nur auf die Spitze stellen und „Einzelpunkt“ tippen.</div>
+        <div class="row"><button id="surfBtn" class="primary" disabled>Ablaufen</button><button id="pointBtn" disabled>Einzelpunkt</button><button id="undoBtn" disabled>Rückgängig</button></div>
+        <div id="surfInfo" class="muted" style="margin-top:6px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card c-erg">
+    <div class="row between"><h3 style="margin:0">Ergebnis</h3><span id="qual" class="pill">–</span></div>
+    <div id="vol">– m³</div>
+    <div class="kv">
+      <span>Grundfläche</span><span id="rArea">–</span>
+      <span>Größte Höhe</span><span id="rMax">–</span>
+      <span>Punkte (Fuß / Oberfläche)</span><span id="rPts">–</span>
+      <span>Abdeckung</span><span id="rCov">–</span>
+    </div>
+    <button id="saveBtn" class="primary big" style="margin-top:12px" disabled>Haufen speichern</button>
+  </div>
+
+  <div class="card c-liste">
+    <h3>Gemessene Haufen</h3>
+    <ul id="hlist"></ul>
+  </div>
+
+  <div class="card c-map">
+    <div class="row between" style="margin-bottom:8px">
+      <div class="seg"><button id="v2d" class="on">Karte</button><button id="v3d">3D</button></div>
+      <div class="row">
+        <select id="layerSel"><option value="dopflst">Luftbild + Flurstücke</option><option value="dop">Luftbild</option><option value="osm">Straßenkarte</option></select>
+        <button id="followBtn">Folgen: an</button>
+        <button id="exagBtn" hidden>Überhöhung ×1</button>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div id="view3d" hidden></div>
+    <div class="legend"><span>Höhe</span><span class="ramp"></span><span id="legMax">0 m – –</span><span style="margin-left:auto"><span style="display:inline-block;width:10px;height:10px;background:#d03b3b;opacity:.6;vertical-align:-1px"></span> Lücke, nochmal drüber</span></div>
+    <div class="row between" style="margin-top:8px">
+      <span id="offInfo" class="muted">Noch kein Gebiet offline gespeichert</span>
+      <div class="row"><button id="saveAreaBtn">Gebiet offline speichern</button><button id="clearAreaBtn">Löschen</button></div>
+    </div>
+  </div>
+</main>
+<div class="bar">
+  <button id="soundBtn">Ton: an</button>
+  <button id="exportBtn">Export</button>
+  <button id="newBtn">Neu</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'haufenmesser_v1';
+const D2R = Math.PI / 180, R = 6378137;
+function msg(t){ $('msg').textContent = t; }
+function fmt(v, d = 1){ return v == null || !isFinite(v) ? '–' : v.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d}); }
+function dist(a, b){ const dN = (b[0]-a[0])*D2R*R, dE = (b[1]-a[1])*D2R*R*Math.cos(a[0]*D2R); return Math.hypot(dN, dE); }
+
+/* ---------- Zustand ---------- */
+let heaps = [], cur = newMeasurement(), selHeap = -1;
+let settings = {stab: 2.0, onlyFix: true, layer: 'dopflst', sound: true};
+function newMeasurement(){ return {id: Date.now(), name: '', date: null, foot: [], pts: [], closed: false, footLen: 0}; }
+function store(){ try{ localStorage.setItem(KEY, JSON.stringify({heaps, cur, settings})); }catch(e){} }
+function restore(){ try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s){ heaps = s.heaps || []; cur = s.cur || cur; Object.assign(settings, s.settings || {}); } }catch(e){} }
+
+/* ---------- GPS ---------- */
+let pos = null, hist = [], jitter = null, mode = null, lastRec = null, lastWarn = 0, averaging = null;
+function updateJitter(p){
+  hist.push(p); const t0 = p.t - 10000; hist = hist.filter(h => h.t >= t0);
+  if(hist.length < 5) return;
+  const mLat = hist.reduce((a, h) => a + h.lat, 0)/hist.length, mLon = hist.reduce((a, h) => a + h.lon, 0)/hist.length;
+  const d = hist.map(h => dist([mLat, mLon], [h.lat, h.lon]));
+  if(hist.some(h => h.speed != null && h.speed > 0.4) || Math.max(...d) > 5) return;
+  if(new Set(hist.map(h => h.lat.toFixed(9) + ',' + h.lon.toFixed(9))).size < 3) return;
+  jitter = Math.sqrt(d.reduce((a, x) => a + x*x, 0)/d.length);
+}
+function fixStatus(acc){
+  if(acc == null) return ['Kein Signal', ''];
+  if(acc <= 0.05) return ['RTK Fix', 'ok'];
+  if(acc <= 0.5) return ['RTK Float', 'warn'];
+  if(jitter == null) return ['Status unklar – kurz stehen bleiben', ''];
+  if(jitter <= 0.02) return ['RTK Fix (geschätzt)', 'ok'];
+  if(jitter <= 0.15) return ['RTK Float (geschätzt)', 'warn'];
+  return ['Kein RTK', 'bad'];
+}
+function fmtAcc(a){ return a < 1 ? Math.round(a*100) + ' cm' : a.toFixed(1).replace('.', ',') + ' m'; }
+function canRecord(){
+  if(!pos || pos.alt == null) return false;
+  return !settings.onlyFix || fixStatus(pos.acc)[1] === 'ok';
+}
+function onPos(p){
+  const c = p.coords;
+  pos = {lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy, t: p.timestamp, speed: c.speed};
+  updateJitter(pos);
+  const [label, cls] = fixStatus(c.accuracy);
+  $('fix').textContent = label; $('fix').className = 'pill ' + cls;
+  $('acc').textContent = 'gemeldet ± ' + fmtAcc(c.accuracy) + (jitter != null ? ' · Streuung ± ' + fmtAcc(jitter) : '');
+  $('noAlt').hidden = c.altitude != null;
+  $('hoehe').textContent = c.altitude != null ? fmt(c.altitude - settings.stab, 2) + ' m' : 'keine Höhe';
+  if(averaging) averaging.push(pos);
+  record();
+  updateMapPos();
+}
+
+/* ---------- Aufnehmen ---------- */
+function ground(p){ return [p.lat, p.lon, p.alt - settings.stab]; }
+function record(){
+  if(!mode || !pos) return;
+  if(!canRecord()){
+    if(Date.now() - lastWarn > 2500){ lastWarn = Date.now(); tone(300, 200); msg(pos.alt == null ? 'Keine Höhe – es wird nichts aufgenommen.' : 'Kein RTK Fix – Punkt wird nicht aufgenommen.'); }
+    return;
+  }
+  const g = ground(pos);
+  if(lastRec && dist(lastRec, g) < 0.5) return;
+  if(mode === 'foot'){
+    if(cur.foot.length) cur.footLen += dist(cur.foot[cur.foot.length - 1], g);
+    cur.foot.push(g); lastRec = g; tick();
+    if(cur.foot.length >= 8 && cur.footLen >= 10 && dist(cur.foot[0], g) < 1.0) finishFoot(true);
+  } else if(mode === 'surf'){
+    cur.pts.push(g); lastRec = g; tick();
+  }
+  changed();
+}
+function finishFoot(auto){
+  mode = null; lastRec = null;
+  if(cur.foot.length >= 3){ cur.closed = true; beep2(); msg(auto ? 'Fuß geschlossen. Weiter mit Schritt 2.' : 'Fuß fertig. Weiter mit Schritt 2.'); }
+  else msg('Zu wenige Punkte am Fuß – nochmal starten.');
+  changed();
+}
+$('footBtn').onclick = () => {
+  if(!pos){ msg('Erst oben auf Start tippen.'); return; }
+  if(mode === 'foot'){ finishFoot(false); return; }
+  if(cur.foot.length && !confirm('Fußlinie neu ablaufen? Die bisherige wird ersetzt.')) return;
+  stopSurf(); cur.foot = []; cur.footLen = 0; cur.closed = false; mode = 'foot'; lastRec = null; selHeap = -1;
+  if(!cur.date) cur.date = new Date().toISOString();
+  msg('Fuß ablaufen …'); changed();
+};
+function stopSurf(){ if(mode === 'surf'){ mode = null; lastRec = null; } }
+$('surfBtn').onclick = () => {
+  if(mode === 'surf'){ stopSurf(); msg('Oberfläche pausiert.'); changed(); return; }
+  if(!cur.closed) return;
+  mode = 'surf'; lastRec = null; msg('Oberfläche ablaufen …'); changed();
+};
+$('pointBtn').onclick = () => {
+  if(!cur.closed || averaging || !pos) return;
+  if(!canRecord()){ tone(300, 200); msg('Kein RTK Fix – Einzelpunkt nicht möglich.'); return; }
+  averaging = []; $('pointBtn').textContent = 'Messe … 3';
+  let s = 3;
+  const iv = setInterval(() => {
+    s--; if(s > 0){ $('pointBtn').textContent = 'Messe … ' + s; return; }
+    clearInterval(iv);
+    const m = averaging.filter(p => p.alt != null); averaging = null; $('pointBtn').textContent = 'Einzelpunkt';
+    if(!m.length){ msg('Keine Position empfangen.'); return; }
+    const avg = k => m.reduce((a, p) => a + p[k], 0) / m.length;
+    cur.pts.push([avg('lat'), avg('lon'), avg('alt') - settings.stab]); beep2();
+    msg('Einzelpunkt gesetzt (' + m.length + ' Messungen gemittelt).'); changed();
+  }, 1000);
+};
+$('undoBtn').onclick = () => { if(cur.pts.length){ cur.pts.pop(); lastRec = null; changed(); } };
+
+/* ---------- Rechnen ---------- */
+let result = null, calcTimer = null, lastCalc = 0;
+function local(m){
+  if(!m.foot.length) return null;
+  const o = [m.foot[0][0], m.foot[0][1]];
+  const L = p => { const [x, y] = Haufen.toLocal(o, p[0], p[1]); return [x, y, p[2]]; };
+  return {o, foot: m.foot.map(L), pts: m.pts.map(L)};
+}
+function calc(m){
+  if(!m.closed || m.foot.length < 3 || typeof Haufen === 'undefined') return null;
+  const l = local(m);
+  try{ const r = Haufen.computeHeap(l.foot, l.pts); r.o = l.o; return r; }catch(e){ console.error(e); return null; }
+}
+function changed(){
+  store(); updateUI();
+  const now = Date.now(), wait = Math.max(0, 800 - (now - lastCalc));
+  clearTimeout(calcTimer);
+  calcTimer = setTimeout(() => { lastCalc = Date.now(); result = calc(cur); updateResult(); drawMap(); if(!$('view3d').hidden) draw3d(); }, wait);
+}
+function updateUI(){
+  $('n1').className = 'num' + (cur.closed ? ' done' : '');
+  $('n2').className = 'num' + (cur.pts.length ? ' done' : '');
+  $('footBtn').textContent = mode === 'foot' ? 'Fertig' : (cur.foot.length ? 'Neu ablaufen' : 'Start');
+  $('footBtn').className = mode === 'foot' ? 'rec' : (cur.foot.length ? '' : 'primary');
+  $('footInfo').textContent = cur.foot.length ? `${cur.foot.length} Punkte · ${fmt(cur.footLen, 0)} m${cur.closed ? ' · geschlossen' : ''}` : '';
+  $('surfBtn').disabled = !cur.closed; $('pointBtn').disabled = !cur.closed; $('undoBtn').disabled = !cur.pts.length;
+  $('surfBtn').textContent = mode === 'surf' ? 'Pause' : (cur.pts.length ? 'Weiter ablaufen' : 'Ablaufen');
+  $('surfBtn').className = mode === 'surf' ? 'rec' : 'primary';
+  $('surfInfo').textContent = cur.pts.length ? `${cur.pts.length} Punkte auf der Oberfläche` : '';
+  $('hname').value = cur.name || '';
+  $('hname').placeholder = 'Haufen ' + (heaps.length + 1);
+  $('saveBtn').disabled = !cur.closed;
+  $('saveBtn').textContent = selHeap >= 0 ? 'Änderungen speichern' : 'Haufen speichern';
+}
+function updateResult(){
+  const r = result;
+  $('vol').textContent = r ? '≈ ' + fmt(r.volume, r.volume < 100 ? 1 : 0) + ' m³' : '– m³';
+  $('rArea').textContent = r ? fmt(r.area, 0) + ' m²' : '–';
+  $('rMax').textContent = r ? fmt(r.maxH, 2) + ' m' : '–';
+  $('rPts').textContent = cur.foot.length ? `${cur.foot.length} / ${cur.pts.length}` + (r && r.nOutside ? ` (${r.nOutside} außerhalb)` : '') : '–';
+  $('rCov').textContent = r ? Math.round(r.coverage * 100) + ' %' : '–';
+  const [q, qc] = r ? Haufen.quality(r) : ['–', ''];
+  $('qual').textContent = r && r.nPts > 0 && r.nPts < 5 ? 'grob (Schnellmessung)' : (r ? 'Genauigkeit ' + q : '–');
+  $('qual').className = 'pill ' + (r && r.nPts > 0 && r.nPts < 5 ? 'warn' : qc);
+  $('legMax').textContent = '0 m – ' + (r ? fmt(r.maxH, 1) + ' m' : '–');
+}
+
+/* ---------- Speichern / Liste ---------- */
+$('hname').oninput = e => { cur.name = e.target.value; store(); };
+$('saveBtn').onclick = () => {
+  if(!cur.closed) return;
+  const r = result || calc(cur);
+  const h = JSON.parse(JSON.stringify(cur));
+  h.name = cur.name || ('Haufen ' + (selHeap >= 0 ? selHeap + 1 : heaps.length + 1));
+  h.date = cur.date || new Date().toISOString();
+  h.res = r ? {volume: r.volume, area: r.area, maxH: r.maxH, coverage: r.coverage, nPts: r.nPts} : null;
+  if(selHeap >= 0) heaps[selHeap] = h; else { heaps.push(h); selHeap = heaps.length - 1; }
+  cur = JSON.parse(JSON.stringify(h)); mode = null;
+  beep2(); msg(`${h.name} gespeichert: ≈ ${fmt(h.res ? h.res.volume : 0, 0)} m³`); changed(); renderList();
+};
+function renderList(){
+  const ul = $('hlist'); ul.innerHTML = '';
+  if(!heaps.length){ ul.innerHTML = '<li class="muted" style="cursor:default">Noch keine Haufen gespeichert.</li>'; return; }
+  heaps.forEach((h, i) => {
+    const li = document.createElement('li'); if(i === selHeap) li.className = 'sel';
+    const d = h.date ? new Date(h.date).toLocaleDateString('de-DE') : '';
+    li.innerHTML = `<span>${h.name}<br><span class="muted">${d}</span></span><span class="row"><span class="v">${h.res ? '≈ ' + fmt(h.res.volume, 0) + ' m³' : '–'}</span><button class="x" aria-label="Löschen">✕</button></span>`;
+    li.onclick = ev => {
+      if(ev.target.classList.contains('x')){
+        ev.stopPropagation();
+        if(confirm(`${h.name} löschen?`)){ heaps.splice(i, 1); if(selHeap === i){ selHeap = -1; } else if(selHeap > i) selHeap--; store(); renderList(); updateUI(); }
+        return;
+      }
+      if(mode){ msg('Erst die laufende Aufnahme beenden.'); return; }
+      if(selHeap < 0 && (cur.foot.length || cur.pts.length) && !confirm('Die aktuelle, nicht gespeicherte Messung verwerfen?')) return;
+      selHeap = i; cur = JSON.parse(JSON.stringify(h)); setFollow(false); changed(); renderList(); fitHeap();
+    };
+    ul.appendChild(li);
+  });
+}
+$('newBtn').onclick = () => {
+  if(mode){ msg('Erst die laufende Aufnahme beenden.'); return; }
+  if(selHeap < 0 && (cur.foot.length || cur.pts.length) && !confirm('Die aktuelle, nicht gespeicherte Messung verwerfen?')) return;
+  cur = newMeasurement(); selHeap = -1; result = null; changed(); renderList(); msg('Neue Messung.');
+};
+
+/* ---------- Export ---------- */
+function download(name, text, type){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+$('exportBtn').onclick = () => {
+  if(!heaps.length){ msg('Noch keine Haufen gespeichert.'); return; }
+  const day = new Date().toISOString().slice(0, 10);
+  const n = (v, d) => v == null ? '' : v.toFixed(d).replace('.', ',');
+  const rows = [['Name', 'Datum', 'Volumen_m3', 'Grundflaeche_m2', 'Max_Hoehe_m', 'Punkte_Fuss', 'Punkte_Oberflaeche', 'Abdeckung_Prozent', 'Breite', 'Laenge']];
+  heaps.forEach(h => {
+    const c = h.foot.reduce((a, p) => [a[0] + p[0]/h.foot.length, a[1] + p[1]/h.foot.length], [0, 0]);
+    rows.push([h.name.replace(/;/g, ','), h.date ? h.date.slice(0, 10) : '', n(h.res && h.res.volume, 1), n(h.res && h.res.area, 1), n(h.res && h.res.maxH, 2),
+      h.foot.length, h.pts.length, h.res ? Math.round(h.res.coverage * 100) : '', c[0].toFixed(7).replace('.', ','), c[1].toFixed(7).replace('.', ',')]);
+  });
+  download(`haufen_${day}.csv`, '﻿' + rows.map(r => r.join(';')).join('\r\n'), 'text/csv');
+  const feats = [];
+  heaps.forEach(h => {
+    const props = {name: h.name, datum: h.date, volumen_m3: h.res && +h.res.volume.toFixed(1), grundflaeche_m2: h.res && +h.res.area.toFixed(1), max_hoehe_m: h.res && +h.res.maxH.toFixed(2)};
+    const ring = h.foot.map(p => [+p[1].toFixed(8), +p[0].toFixed(8), +p[2].toFixed(3)]); ring.push(ring[0]);
+    feats.push({type: 'Feature', properties: {...props, art: 'Fuss'}, geometry: {type: 'Polygon', coordinates: [ring]}});
+    if(h.pts.length) feats.push({type: 'Feature', properties: {name: h.name, art: 'Oberflaeche'}, geometry: {type: 'MultiPoint', coordinates: h.pts.map(p => [+p[1].toFixed(8), +p[0].toFixed(8), +p[2].toFixed(3)])}});
+  });
+  setTimeout(() => download(`haufen_${day}.geojson`, JSON.stringify({type: 'FeatureCollection', features: feats}), 'application/geo+json'), 600);
+  msg('Export: CSV (Tabelle) und GeoJSON (Punkte und Fußlinien, z. B. für QGIS).');
+};
+
+/* ---------- Ton ---------- */
+let audio = null;
+function initAudio(){ if(!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); }
+function tone(f, ms, vol = 0.25){
+  if(!settings.sound || !audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = f; g.gain.value = vol; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + ms/1000);
+}
+function tick(){ tone(1400, 25, 0.12); }
+function beep2(){ tone(900, 110); setTimeout(() => tone(1300, 180), 150); }
+$('soundBtn').onclick = () => { settings.sound = !settings.sound; $('soundBtn').textContent = 'Ton: ' + (settings.sound ? 'an' : 'aus'); store(); };
+
+/* ---------- Karte ---------- */
+const NATIVE_MAX = 19;
+let map = null, layers = {}, heapLayer = null, gapLayer = null, areaLayer = null, meMarker = null, accCircle = null, follow = true;
+const RAMP = [[217,207,168],[196,154,86],[138,90,43],[74,47,23]];
+function rampColor(t){
+  t = Math.max(0, Math.min(1, t)) * (RAMP.length - 1); const i = Math.min(RAMP.length - 2, Math.floor(t)), f = t - i;
+  const c = RAMP[i].map((v, k) => Math.round(v + (RAMP[i+1][k] - v) * f)); return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+function initMap(){
+  if(!window.L){ $('map').innerHTML = '<div class="muted" style="padding:12px">Karte konnte nicht geladen werden (kein Internet?). Messen geht trotzdem.</div>'; return; }
+  map = L.map('map', {maxZoom: 22, preferCanvas: true}).setView([49.0, 11.0], 7);
+  const att = '© Bayerische Vermessungsverwaltung (CC BY 4.0)';
+  layers.dop = L.tileLayer.wms('https://geoservices.bayern.de/od/wms/dop/v1/dop40', {layers: 'by_dop40c', format: 'image/jpeg', maxZoom: 22, maxNativeZoom: NATIVE_MAX, attribution: att});
+  layers.flst = L.tileLayer.wms('https://geoservices.bayern.de/od/wms/alkis/v1/parzellarkarte', {layers: 'by_alkis_parzellarkarte_umr_gelb', format: 'image/png', transparent: true, maxZoom: 22, maxNativeZoom: NATIVE_MAX, attribution: att});
+  layers.osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 22, maxNativeZoom: NATIVE_MAX, attribution: '© OpenStreetMap'});
+  areaLayer = L.layerGroup().addTo(map); gapLayer = L.layerGroup().addTo(map); heapLayer = L.layerGroup().addTo(map);
+  $('layerSel').value = settings.layer; setLayer(settings.layer);
+  map.on('dragstart', () => setFollow(false));
+  drawAreas();
+}
+function setLayer(v){
+  if(!map) return;
+  [layers.dop, layers.flst, layers.osm].forEach(l => map.removeLayer(l));
+  if(v === 'osm') layers.osm.addTo(map); else { layers.dop.addTo(map); if(v === 'dopflst') layers.flst.addTo(map); }
+  settings.layer = v; store();
+}
+$('layerSel').onchange = e => setLayer(e.target.value);
+function setFollow(on){ follow = on; $('followBtn').textContent = 'Folgen: ' + (on ? 'an' : 'aus'); if(on) updateMapPos(true); }
+$('followBtn').onclick = () => setFollow(!follow);
+function drawMap(){
+  if(!map) return;
+  heapLayer.clearLayers(); gapLayer.clearLayers();
+  if(cur.foot.length){
+    const ll = cur.foot.map(p => [p[0], p[1]]);
+    (cur.closed ? L.polygon(ll, {color: '#fff', weight: 3, fillOpacity: 0.08}) : L.polyline(ll, {color: '#fff', weight: 3, dashArray: '6 6'})).addTo(heapLayer);
+  }
+  const r = result, base = r ? r.plane : null, o = r ? r.o : null;
+  cur.pts.forEach(p => {
+    let col = '#9e9e9e';
+    if(r){ const [x, y] = Haufen.toLocal(o, p[0], p[1]); col = rampColor((p[2] - (base[0]*x + base[1]*y + base[2])) / Math.max(r.maxH, 0.1)); }
+    L.circleMarker([p[0], p[1]], {radius: 4, weight: 1, color: '#fff', fillColor: col, fillOpacity: 1}).addTo(heapLayer);
+  });
+  if(r) r.gaps.forEach(([x, y]) => {
+    const h = r.gapCell / 2, a = Haufen.toLatLon(o, x - h, y - h), b = Haufen.toLatLon(o, x + h, y + h);
+    L.rectangle([a, b], {stroke: false, fillColor: '#d03b3b', fillOpacity: 0.45, interactive: false}).addTo(gapLayer);
+  });
+}
+function fitHeap(){ if(map && cur.foot.length) map.fitBounds(cur.foot.map(p => [p[0], p[1]]), {padding: [30, 30], maxZoom: 21}); }
+function updateMapPos(force){
+  if(!map || !pos) return;
+  const ll = [pos.lat, pos.lon];
+  if(!meMarker){
+    accCircle = L.circle(ll, {radius: pos.acc, color: '#1e6fd9', weight: 1, fillOpacity: 0.12, interactive: false}).addTo(map);
+    meMarker = L.circleMarker(ll, {radius: 7, color: '#fff', weight: 3, fillColor: '#1e6fd9', fillOpacity: 1}).addTo(map);
+  } else { meMarker.setLatLng(ll); accCircle.setLatLng(ll).setRadius(Math.min(pos.acc, 50)); }
+  if(follow){
+    if(force || map.getZoom() < 17) map.setView(ll, Math.max(map.getZoom(), 20), {animate: false});
+    else map.panTo(ll, {animate: false});
+  }
+}
+
+/* ---------- Gebiet offline speichern ---------- */
+const AREA_KEY = KEY + '_gebiete';
+let job = null;
+function loadAreas(){ try{ return JSON.parse(localStorage.getItem(AREA_KEY) || '[]'); }catch(e){ return []; } }
+function saveAreas(a){ try{ localStorage.setItem(AREA_KEY, JSON.stringify(a)); }catch(e){} }
+function drawAreas(){
+  if(!map) return;
+  areaLayer.clearLayers();
+  const a = loadAreas();
+  a.forEach(g => L.rectangle(g.b, {color: '#2e7d32', weight: 2, dashArray: '6 4', fill: false, interactive: false}).addTo(areaLayer));
+  const n = a.reduce((s, g) => s + (g.ok || 0), 0);
+  $('offInfo').textContent = a.length ? `Offline: ${a.length} Gebiet${a.length > 1 ? 'e' : ''}, ${n.toLocaleString('de-DE')} Kacheln` : 'Noch kein Gebiet offline gespeichert';
+}
+function tileUrls(bounds, zMin, zMax){
+  const urls = [];
+  for(const layer of [layers.dop, layers.flst, layers.osm].filter(l => map.hasLayer(l))){
+    for(let z = zMin; z <= zMax; z++){
+      const nw = map.project(bounds.getNorthWest(), z).divideBy(256).floor(), se = map.project(bounds.getSouthEast(), z).divideBy(256).floor();
+      const keep = layer._tileZoom; layer._tileZoom = z;
+      for(let x = nw.x; x <= se.x; x++) for(let y = nw.y; y <= se.y; y++){ const c = L.point(x, y); c.z = z; urls.push(layer.getTileUrl(c)); }
+      layer._tileZoom = keep;
+    }
+  }
+  return urls;
+}
+$('saveAreaBtn').onclick = async () => {
+  if(!map || job) return;
+  const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if(!sw){ msg('Offline-Speicher noch nicht bereit – Seite einmal neu laden.'); return; }
+  if(!navigator.onLine){ msg('Zum Herunterladen braucht es Internet.'); return; }
+  const b = map.getBounds(), z0 = Math.max(12, Math.min(map.getZoom() - 2, NATIVE_MAX));
+  const urls = tileUrls(b, z0, NATIVE_MAX);
+  if(urls.length > 8000){ msg(`Ausschnitt zu groß (${urls.length.toLocaleString('de-DE')} Kacheln). Bitte weiter hineinzoomen.`); return; }
+  if(!confirm(`Sichtbaren Ausschnitt offline speichern?\n\n${urls.length.toLocaleString('de-DE')} Kacheln (Zoom ${z0}–${NATIVE_MAX}), ca. ${Math.round(urls.length * 0.03)} MB.`)) return;
+  try{ if(navigator.storage && navigator.storage.persist) await navigator.storage.persist(); }catch(e){}
+  const id = Date.now(), areas = loadAreas();
+  areas.push({id, b: [[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]], n: urls.length, ok: 0}); saveAreas(areas); drawAreas();
+  job = {id, urls, pos: 0, done: 0, failed: 0, total: urls.length}; $('saveAreaBtn').textContent = 'Lade … 0 %'; nextBatch();
+};
+function nextBatch(){ const sw = navigator.serviceWorker.controller; if(job && sw) sw.postMessage({type: 'download', id: job.id, urls: job.urls.slice(job.pos, job.pos + 250)}); }
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  const d = e.data || {}; if(d.type !== 'progress' || !job || d.id !== job.id) return;
+  const done = job.done + d.done;
+  $('saveAreaBtn').textContent = `Lade … ${Math.floor(done / job.total * 100)} %`;
+  if(d.done < d.total) return;
+  job.done = done; job.failed += d.failed; job.pos += d.total;
+  if(job.pos < job.total){ nextBatch(); return; }
+  $('saveAreaBtn').textContent = 'Gebiet offline speichern';
+  const a = loadAreas(), g = a.find(x => x.id === job.id); if(g){ g.ok = job.total - job.failed; saveAreas(a); }
+  drawAreas();
+  msg(job.failed ? `Gebiet gespeichert, ${job.failed} von ${job.total} Kacheln fehlgeschlagen – bei Bedarf nochmal speichern.` : `Gebiet gespeichert: ${job.total.toLocaleString('de-DE')} Kacheln.`);
+  job = null;
+});
+$('clearAreaBtn').onclick = async () => {
+  if(job || !confirm('Alle offline gespeicherten Gebiete löschen?')) return;
+  try{ await caches.delete('hm-gebiete'); }catch(e){}
+  saveAreas([]); drawAreas(); msg('Offline-Gebiete gelöscht.');
+};
+
+/* ---------- 3D ---------- */
+let three = null, exag = 1;
+function init3d(){
+  if(three || !window.THREE) return !!three;
+  const el = $('view3d');
+  const renderer = new THREE.WebGLRenderer({antialias: true});
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  el.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xeef1ea);
+  const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-1, 2, 1.5); scene.add(sun);
+  const group = new THREE.Group(); scene.add(group);
+  three = {renderer, scene, cam, group, theta: -0.7, phi: 0.9, dist: 40, size: 20};
+  let drag = null, pinch = null;
+  el.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY}; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', e => {
+    if(!drag || pinch) return;
+    three.theta -= (e.clientX - drag.x) * 0.008; three.phi = Math.max(0.1, Math.min(1.5, three.phi - (e.clientY - drag.y) * 0.006));
+    drag = {x: e.clientX, y: e.clientY}; render3d();
+  });
+  el.addEventListener('pointerup', () => drag = null);
+  el.addEventListener('wheel', e => { e.preventDefault(); three.dist = Math.max(three.size * 0.3, Math.min(three.size * 6, three.dist * (e.deltaY > 0 ? 1.1 : 0.9))); render3d(); }, {passive: false});
+  el.addEventListener('touchstart', e => { if(e.touches.length === 2) pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }, {passive: true});
+  el.addEventListener('touchmove', e => {
+    if(e.touches.length !== 2 || !pinch) return;
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    three.dist = Math.max(three.size * 0.3, Math.min(three.size * 6, three.dist * pinch / d)); pinch = d; render3d();
+  }, {passive: true});
+  el.addEventListener('touchend', e => { if(e.touches.length < 2) pinch = null; });
+  window.addEventListener('resize', () => { if(!el.hidden) render3d(); });
+  return true;
+}
+function draw3d(){
+  if(!init3d()){ $('view3d').innerHTML = '<div class="muted" style="padding:12px">3D-Ansicht konnte nicht geladen werden.</div>'; return; }
+  const {group} = three; while(group.children.length){ const c = group.children.pop(); c.geometry && c.geometry.dispose(); }
+  const r = result;
+  if(!r){ render3d(); return; }
+  const v = r.mesh.verts, cx = v.reduce((a, p) => a + p[0], 0) / v.length, cy = v.reduce((a, p) => a + p[1], 0) / v.length;
+  const pos3 = new Float32Array(v.length * 3), col = new Float32Array(v.length * 3);
+  v.forEach((p, i) => {
+    pos3[3*i] = p[0] - cx; pos3[3*i+1] = p[2] * exag; pos3[3*i+2] = -(p[1] - cy);
+    const c = new THREE.Color(rampColor(p[2] / Math.max(r.maxH, 0.1))); col[3*i] = c.r; col[3*i+1] = c.g; col[3*i+2] = c.b;
+  });
+  const idx = []; r.mesh.tris.forEach(t => idx.push(t[0], t[2], t[1]));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos3, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  group.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide})));
+  group.add(new THREE.LineSegments(new THREE.WireframeGeometry(g), new THREE.LineBasicMaterial({color: 0x3b2a17, transparent: true, opacity: 0.18})));
+  const foot = r.mesh.verts.slice(0, r.nFoot).map(p => new THREE.Vector3(p[0] - cx, 0.02, -(p[1] - cy)));
+  foot.push(foot[0].clone());
+  group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(foot), new THREE.LineBasicMaterial({color: 0x2e7d32})));
+  const span = Math.max(...v.map(p => Math.abs(p[0] - cx)), ...v.map(p => Math.abs(p[1] - cy)), 2);
+  const grid = new THREE.GridHelper(Math.ceil(span * 2.4 / 5) * 5, Math.ceil(span * 2.4 / 5), 0xb9c2b0, 0xd6dccf); grid.position.y = -0.01; group.add(grid);
+  if(Math.abs(three.size - span) > span * 0.3){ three.size = span; three.dist = span * 2.6; }
+  render3d();
+}
+function render3d(){
+  if(!three) return;
+  const el = $('view3d'), w = el.clientWidth, h = el.clientHeight; if(!w || !h) return;
+  three.renderer.setSize(w, h, false); three.renderer.domElement.style.width = w + 'px'; three.renderer.domElement.style.height = h + 'px';
+  three.cam.aspect = w / h; three.cam.updateProjectionMatrix();
+  const {theta, phi, dist: d} = three;
+  three.cam.position.set(d * Math.sin(phi) * Math.cos(theta), d * Math.cos(phi), d * Math.sin(phi) * Math.sin(theta));
+  three.cam.lookAt(0, (result ? result.maxH * exag : 0) / 3, 0);
+  three.renderer.render(three.scene, three.cam);
+}
+function setView(v3){
+  $('v2d').className = v3 ? '' : 'on'; $('v3d').className = v3 ? 'on' : '';
+  $('map').hidden = v3; $('view3d').hidden = !v3;
+  $('layerSel').hidden = v3; $('followBtn').hidden = v3; $('exagBtn').hidden = !v3;
+  if(v3) draw3d(); else if(map) setTimeout(() => map.invalidateSize(), 50);
+}
+$('v2d').onclick = () => setView(false);
+$('v3d').onclick = () => setView(true);
+$('exagBtn').onclick = () => { exag = exag === 1 ? 2 : exag === 2 ? 3 : 1; $('exagBtn').textContent = 'Überhöhung ×' + exag; draw3d(); };
+
+/* ---------- Start ---------- */
+let wakeLock = null;
+async function keepAwake(){ try{ if('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && wakeLock) keepAwake(); });
+$('startBtn').onclick = () => {
+  initAudio();
+  if(!navigator.geolocation){ msg('Dieses Gerät liefert keine Position.'); return; }
+  navigator.geolocation.watchPosition(onPos, e => msg('GPS-Fehler: ' + e.message), {enableHighAccuracy: true, maximumAge: 0, timeout: 15000});
+  keepAwake(); $('startBtn').hidden = true; msg('Läuft. Bildschirm bleibt an.');
+};
+$('stab').onchange = e => { const v = parseFloat(String(e.target.value).replace(',', '.')); if(isFinite(v) && v >= 0 && v < 10){ settings.stab = v; store(); } e.target.value = settings.stab.toFixed(2); };
+$('onlyFix').onchange = e => { settings.onlyFix = e.target.checked; store(); };
+
+restore();
+$('stab').value = settings.stab.toFixed(2); $('onlyFix').checked = settings.onlyFix; $('soundBtn').textContent = 'Ton: ' + (settings.sound ? 'an' : 'aus');
+if(typeof Haufen === 'undefined' || typeof Delaunator === 'undefined') msg('Rechenmodul nicht geladen – einmal mit Internet öffnen.');
+initMap(); renderList(); changed(); setTimeout(fitHeap, 300);
+
+/* ---------- Offline ---------- */
+if('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:'){
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w && w.addEventListener('statechange', () => {
+        if(w.state === 'installed' && navigator.serviceWorker.controller) msg('Neue Version geladen – App einmal schließen und neu öffnen.');
+        else if(w.state === 'activated' && !navigator.serviceWorker.controller) msg('Offline bereit: Die App startet jetzt auch ohne Internet.');
+      });
+    });
+  }).catch(() => {});
+}
+window.addEventListener('offline', () => msg('Offline – Messen und Rechnen laufen weiter, Luftbild nur wo gespeichert.'));
+</script>
+</body>
+</html>
